@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Real-Time Polling App</title>
+  <style>
+    :root {
+      --primary-color: #3b82f6;
+      --secondary-color: #e5e7eb;
+      --bg-color: #f3f4f6;
+      --card-bg: #ffffff;
+      --text-color: #1f2937;
+      --sub-text-color: #6b7280;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      display: flex;
+      justify-content: center;
+      padding: 2rem;
+      margin: 0;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 600px;
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+
+    .header h1 {
+      font-size: 2.5rem;
+      font-weight: 700;
+      color: var(--primary-color);
+    }
+
+    .header p {
+      color: var(--sub-text-color);
+      margin-top: -0.5rem;
+    }
+
+    .poll-card {
+      background-color: var(--card-bg);
+      padding: 1.5rem;
+      border-radius: 1rem;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+      margin-bottom: 1.5rem;
+      transition: transform 0.2s ease-in-out;
+    }
+
+    .poll-card:hover {
+      transform: translateY(-5px);
+    }
+
+    .poll-question {
+      font-size: 1.25rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+    }
+
+    .options-list {
+      list-style-type: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .option-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background-color: var(--bg-color);
+      padding: 0.75rem 1rem;
+      border-radius: 0.5rem;
+      margin-bottom: 0.75rem;
+      cursor: pointer;
+      transition: background-color 0.2s ease-in-out, transform 0.1s ease-in-out;
+    }
+
+    .option-item:hover {
+      background-color: var(--secondary-color);
+      transform: scale(1.02);
+    }
+
+    .option-text {
+      font-size: 1rem;
+      font-weight: 500;
+    }
+
+    .vote-count {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--primary-color);
+    }
+
+    #message-box {
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+      background-color: #fff;
+      padding: 1rem;
+      border-radius: 0.5rem;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      z-index: 1000;
+      display: none;
+      min-width: 250px;
+      text-align: center;
+      transition: all 0.3s ease-in-out;
+      border: 1px solid;
+    }
+
+    #message-box.success {
+      color: #155724;
+      background-color: #d4edda;
+      border-color: #c3e6cb;
+    }
+
+    #message-box.error {
+      color: #721c24;
+      background-color: #f8d7da;
+      border-color: #f5c6cb;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Real-Time Polls</h1>
+      <p>Vote on your favorite options below!</p>
+    </div>
+    <div id="polls-container"></div>
+  </div>
+
+  <div id="message-box"></div>
+
+  <script>
+    const API_URL = 'http://localhost:3000';
+    let userId = localStorage.getItem('polling_user_id');
+    if (!userId) {
+      userId = 'user-unique-id-' + Math.random().toString(36).substr(2, 9);
+      localStorage.setItem('polling_user_id', userId);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      fetchPolls();
+      setupWebSocket();
+    });
+
+    function showMessage(message, type) {
+      const msgBox = document.getElementById('message-box');
+      msgBox.textContent = message;
+      msgBox.className = '';
+      msgBox.classList.add(type);
+      msgBox.style.display = 'block';
+      setTimeout(() => {
+        msgBox.style.display = 'none';
+      }, 3000);
+    }
+
+    async function fetchPolls() {
+      try {
+        const response = await fetch(`${API_URL}/polls`);
+        if (response.status === 404) {
+          document.getElementById('polls-container').innerHTML = '<p>No polls available. Create one using the API!</p>';
+          return;
+        }
+        if (!response.ok) {
+          throw new Error('Failed to fetch polls');
+        }
+        const polls = await response.json();
+        renderPolls(polls);
+      } catch (error) {
+        console.error('Failed to fetch polls:', error);
+        showMessage('Failed to load polls. Please check if the server is running.', 'error');
+      }
+    }
+
+    function renderPolls(polls) {
+      const container = document.getElementById('polls-container');
+      container.innerHTML = '';
+      if (polls.length === 0) {
+        container.innerHTML = '<p>No polls available. Create one using the API!</p>';
+        return;
+      }
+      polls.forEach(poll => {
+        const pollCard = document.createElement('div');
+        pollCard.className = 'poll-card';
+        pollCard.dataset.pollId = poll.id;
+        pollCard.innerHTML = `
+          <div class="poll-question">${poll.question}</div>
+          <ul class="options-list">
+            ${poll.options.map(option => `
+              <li class="option-item" data-option-id="${option.id}">
+                <span class="option-text">${option.text}</span>
+                <span class="vote-count">${option._count.votes}</span>
+              </li>
+            `).join('')}
+          </ul>
+        `;
+        pollCard.querySelectorAll('.option-item').forEach(item => {
+          item.addEventListener('click', () => {
+            const optionId = item.dataset.optionId;
+            submitVote(optionId);
+          });
+        });
+        container.appendChild(pollCard);
+      });
+    }
+
+    async function submitVote(pollOptionId) {
+      try {
+        // First, ensure the user exists on the server.
+        // The server will handle creation or return an existing user.
+        await fetch(`${API_URL}/users`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            userId,
+            name: `User-${userId.substr(18, 9)}`,
+            email: `${userId}@example.com`,
+            passwordHash: 'dummy-hash',
+          }),
+        });
+
+        // Now that the user exists, submit the vote.
+        const response = await fetch(`${API_URL}/votes`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ userId, pollOptionId }),
+        });
+
+        // Handle different server responses
+        if (response.status === 409) {
+          const errorData = await response.json();
+          showMessage(errorData.error, 'error');
+        } else if (!response.ok) {
+          throw new Error('Failed to submit vote.');
+        } else {
+          showMessage('Vote submitted successfully!', 'success');
+        }
+      } catch (error) {
+        console.error('Voting failed:', error);
+        showMessage('Voting failed: ' + error.message, 'error');
+      }
+    }
+
+    function setupWebSocket() {
+      const ws = new WebSocket(`ws://localhost:3000`);
+      ws.onmessage = event => {
+        const data = JSON.parse(event.data);
+        if (data.type === 'poll_update') {
+          updatePollVotes(data);
+        }
+      };
+      ws.onopen = () => {
+        console.log('Connected to WebSocket server');
+      };
+      ws.onclose = () => {
+        console.log('Disconnected from WebSocket server');
+      };
+      ws.onerror = error => {
+        console.error('WebSocket error:', error);
+      };
+    }
+
+    function updatePollVotes(data) {
+      const pollCard = document.querySelector(`.poll-card[data-poll-id="${data.pollId}"]`);
+      if (pollCard) {
+        data.results.forEach(result => {
+          const voteCountSpan = pollCard.querySelector(`.option-item[data-option-id="${result.optionId}"] .vote-count`);
+          if (voteCountSpan) {
+            voteCountSpan.textContent = result.voteCount;
+          }
+        });
+      }
+    }
+  </script>
+</body>
+
+</html>

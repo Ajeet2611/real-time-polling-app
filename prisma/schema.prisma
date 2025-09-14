@@ -1,0 +1,46 @@
+generator client {
+provider = "prisma-client-js"
+}
+
+datasource db {
+provider = "postgresql"
+url      = env("DATABASE_URL")
+}
+
+model User {
+id           String       @id @default(uuid())
+name         String
+email        String       @unique
+passwordHash String
+createdAt    DateTime     @default(now())
+polls        Poll[]
+votes        Vote[]
+}
+
+model Poll {
+id          String        @id @default(uuid())
+question    String
+isPublished Boolean       @default(false)
+createdAt   DateTime      @default(now())
+updatedAt   DateTime      @updatedAt
+creatorId   String
+creator     User          @relation(fields: [creatorId], references: [id])
+options     PollOption[]
+}
+
+model PollOption {
+id       String    @id @default(uuid())
+text     String
+pollId   String
+poll     Poll      @relation(fields: [pollId], references: [id], onDelete: Cascade)
+votes    Vote[]
+}
+
+model Vote {
+id           String     @id @default(uuid())
+userId       String
+user         User       @relation(fields: [userId], references: [id])
+pollOptionId String
+pollOption   PollOption @relation(fields: [pollOptionId], references: [id], onDelete: Cascade)
+createdAt    DateTime   @default(now())
+}
